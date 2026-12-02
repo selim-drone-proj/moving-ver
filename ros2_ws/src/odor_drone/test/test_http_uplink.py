@@ -20,6 +20,7 @@ def test_odor_sample_to_server_records():
     odor, bat = rows
     assert odor["sensor_id"] == "DX-01" and odor["ts"] == EXAMPLE["stamp"]
     assert odor["nh3_ppb"] == 830.0 and odor["h2s_ppb"] == 21.0 and odor["so2_ppb"] is None
+    assert odor["tvoc_ppb"] == EXAMPLE["gas"]["tvoc_ppb"] and odor["eco2_ppm"] == EXAMPLE["gas"]["eco2_ppm"]
     assert (odor["lat"], odor["lon"], odor["alt_m"]) == (35.8243715, 127.1486021, 20.1)
     assert bat["drone_id"] == "DRN-01" and bat["voltage_v"] == 23.4
 
@@ -39,6 +40,41 @@ def test_no_position_no_voltage():
     rec["drone"].update(latitude=None, longitude=None, battery_voltage=None)
     rows = sf.to_server_records(rec)
     assert len(rows) == 1 and "lat" not in rows[0]
+
+
+def test_weather_only_for_listed_device():
+    assert [r["kind"] for r in sf.to_server_records(EXAMPLE)] == ["odor", "battery"]
+    assert [r["kind"] for r in sf.to_server_records(EXAMPLE, weather_ids={"fix_01": "FX-01"})] == ["odor", "battery"]
+    rows = sf.to_server_records(EXAMPLE, weather_ids={"mob_01": "DX-01"})
+    assert [r["kind"] for r in rows] == ["odor", "battery", "weather"]
+    wx = rows[2]
+    assert wx["sensor_id"] == "DX-01" and wx["ts"] == EXAMPLE["stamp"]
+    assert (wx["temp_c"], wx["humidity_pct"], wx["pressure_hpa"]) == (23.1, 58.4, 1008.4)
+    assert (wx["lat"], wx["lon"], wx["alt_m"]) == (35.8243715, 127.1486021, 20.1)
+
+
+def test_invalid_flags_and_warmup():
+    w = {"mob_01": "DX-01"}
+    bad = copy.deepcopy(EXAMPLE)
+    bad["gas"]["flags"] = sf.FLAGS["TH_INVALID"] | sf.FLAGS["VOC_INVALID"]
+    rows = sf.to_server_records(bad, weather_ids=w)
+    assert [r["kind"] for r in rows] == ["odor", "battery"] and "tvoc_ppb" not in rows[0]
+    warm = copy.deepcopy(EXAMPLE)
+    warm["gas"]["flags"] = sf.FLAGS["WARMUP"]   # 가스 예열 중이어도 온습도는 보낸다
+    assert [r["kind"] for r in sf.to_server_records(warm, weather_ids=w)] == ["battery", "weather"]
+
+
+def test_voc_only_needs_standalone():
+    rec = copy.deepcopy(EXAMPLE)
+    rec["gas"].update(nh3_ppm=None, h2s_ppm=None)
+    assert [r["kind"] for r in sf.to_server_records(rec)] == ["battery"]
+    odor = sf.to_server_records(rec, extra_standalone=True)[0]
+    assert odor["kind"] == "odor" and odor["nh3_ppb"] is None and odor["tvoc_ppb"] == EXAMPLE["gas"]["tvoc_ppb"]
+
+
+def test_parse_id_map():
+    assert sf.parse_id_map("") == {}
+    assert sf.parse_id_map("mob_01=DX-01") == {"mob_01": "DX-01"}
 
 
 class _Server:
