@@ -14,7 +14,9 @@ LoRa(lora_uplink_node)와 함께 띄울 수 있다 (real.launch.py uplink:=both)
   서버는 (장비, 시각) 중복을 건너뛰므로 같은 레코드를 다시 보내도 안전하다.
 - 서버가 거절한 레코드는 <spool_dir>/forward_rejected.jsonl 에 이유와 함께 남는다.
 
-파라미터: url, dry_run, period_s, spool_dir
+파라미터: url, dry_run, period_s, spool_dir,
+          weather_ids (온습도를 weather 로 보낼 장비와 서버 ID, 예 'mob_01=DX-01'. 빈 값이면 안 보냄),
+          extra_standalone (NH3/H2S 없이 VOC 만 있어도 odor 로 보냄. 서버에 칸이 생긴 뒤 true)
 토큰은 파라미터 파일에 적지 않고 환경변수 ODOR_INGEST_TOKEN 으로 준다 (launch 하기 전에 export).
 """
 
@@ -28,7 +30,7 @@ from rclpy.node import Node
 from odor_msgs.msg import OdorSample
 
 from .odor_json import msg_to_dict
-from .server_forward import Forwarder
+from .server_forward import Forwarder, parse_id_map
 
 PERIOD_S = 5.0
 SPOOL_DIR = "~/odor_logs/uplink"
@@ -40,6 +42,8 @@ class HttpUplinkNode(Node):
         url = str(self.declare_parameter("url", "").value).strip()
         dry_run = bool(self.declare_parameter("dry_run", True).value)
         period = float(self.declare_parameter("period_s", PERIOD_S).value)
+        weather_ids = parse_id_map(str(self.declare_parameter("weather_ids", "").value))
+        extra_standalone = bool(self.declare_parameter("extra_standalone", False).value)
         spool_dir = Path(os.path.expanduser(str(self.declare_parameter("spool_dir", SPOOL_DIR).value)))
         if not url:
             raise RuntimeError("http_uplink_node: url 파라미터가 비어 있다 (예: http://<서버>:8090/api/ingest)")
@@ -48,12 +52,13 @@ class HttpUplinkNode(Node):
             self.get_logger().warn("ODOR_INGEST_TOKEN 이 없어 서버가 거절한다 (401/403). spool 에 쌓아 두고 계속 다시 보낸다")
 
         spool_dir.mkdir(parents=True, exist_ok=True)
-        self.fwd = Forwarder(url, token, spool_dir, dry_run=dry_run, period_s=period)
+        self.fwd = Forwarder(url, token, spool_dir, dry_run=dry_run, period_s=period,
+                             weather_ids=weather_ids, extra_standalone=extra_standalone)
         self.fwd.start()
         self.create_subscription(OdorSample, "/odor/sample", self.on_sample, 10)
         self.create_timer(60.0, self.report)
         self.get_logger().info(f"http_uplink_node 시작: {url}{' (dry_run: 서버는 검증만, 저장 안 함)' if dry_run else ''}, "
-                               f"spool {spool_dir}, 밀린 것 {self.fwd.pending()} 건")
+                               f"weather {weather_ids or '끔'}, extra_standalone {extra_standalone}, spool {spool_dir}, 밀린 것 {self.fwd.pending()} 건")
 
     def on_sample(self, msg: OdorSample):
         self.fwd.submit(msg_to_dict(msg, "odor_sample"))
