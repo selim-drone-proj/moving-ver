@@ -1,7 +1,11 @@
 """
 gas_i2c_node
 ------------
-이동형 센서 4종(Gravity NH3, Gravity H2S, SGP30, BME688)을 Pi5 의 I2C 로 직접 읽어
+이동형 센서 4종(NH3, H2S, SGP30, BME688)을 Pi5 의 I2C 로 직접 읽어
+NH3, H2S 는 nh3_type / h2s_type 으로 고른다:
+  gravity  DFRobot Gravity 보드 (0x74, 채널 nh3_channel / h2s_channel)
+  ec       전기화학 셀 ME3-NH3 / 110-303 + 고정형과 같은 증폭 보드 + ADS1115 (ads_address, ads_channel)
+           NH3 = A0-A3, H2S = A1-A3. 감도, 극성, 영점은 nh3_* / h2s_* 파라미터 (영점은 ec_calib 로 잰다)
   /odor/gas           odor_msgs/GasReading   1 Hz
   /health/<device_id> odor_msgs/DeviceHealth 10 초마다
 로 발행한다. (예전 gas_sensor_node 는 아두이노 시리얼 방식. 그것도 남겨 두었다)
@@ -21,7 +25,9 @@ from odor_msgs.msg import DeviceHealth, GasReading
 
 from . import __version__, system_info
 from .drivers.bme688 import BME688
+from .drivers.ads1115 import ADS1115
 from .drivers.dfrobot_gas import GravityGas
+from .drivers.ec_gas import EcCal, EcGas
 from .drivers.i2c_bus import SMBus2Bus
 from .drivers.sgp30 import SGP30
 from .drivers.tca9548a import TCA9548A
@@ -38,6 +44,15 @@ PARAMS = [
     ("sgp30_enabled", True), ("sgp30_channel", 2),
     ("bme688_enabled", True), ("bme688_address", 0x76), ("bme688_channel", 3),
     ("gravity_settle_s", 0.1),      # Gravity 명령 후 응답까지 기다리는 시간
+    # 전기화학 (nh3_type / h2s_type = "ec")
+    ("nh3_type", "gravity"), ("h2s_type", "gravity"),
+    ("ads_address", 0x48), ("ads_channel", 5),
+    ("ec_rf_ohm", 100000.0),        # 증폭 보드 피드백 저항 (조립설명서 11: 100 kΩ)
+    ("nh3_sens_na_ppm", 0.0),       # ME3-NH3 라벨 감도. 0 = 아직 모름 -> ppm NaN
+    ("h2s_sens_na_ppm", 200.0),     # 110-303 명목 200 nA/ppm (개체 편차 ±37%, 라벨 값으로 바꿀 것)
+    ("nh3_polarity", 1), ("h2s_polarity", 1),
+    ("nh3_zero_uv", 0.0), ("h2s_zero_uv", 0.0),
+    ("nh3_max_ppm", 100.0), ("h2s_max_ppm", 50.0),
     ("warmup_s", 180.0),            # 켠 뒤 이 시간 동안 FLAG_WARMUP
     ("temp_comp", ""),              # 제조사 온도 보정 적용 가스. 예: "NH3" 또는 "NH3,H2S". 기본은 없음
     ("retry_s", 30.0),
@@ -49,7 +64,7 @@ def simulated_bus(p: dict):
     """가짜 장치를 붙인 버스와 가짜 BME688. 값은 fake_values 의 40 초 주기 악취 구름을 따른다"""
     import time
 
-    from .drivers.fakes import FakeBME688, FakeGravity, FakeMuxBus, FakeSGP30
+    from .drivers.fakes import FakeADS1115, FakeBME688, FakeGravity, FakeMuxBus, FakeSGP30
     from .fake_values import plume
 
     t0 = time.monotonic()
@@ -58,12 +73,22 @@ def simulated_bus(p: dict):
         return plume(time.monotonic() - t0)
 
     bus = FakeMuxBus(p["tca_address"] if p["tca_address"] >= 0 else 0x70)
-    devices = [("nh3", p["nh3_address"], FakeGravity("NH3", lambda: 0.5 + 6.0 * pl())),
-               ("h2s", p["h2s_address"], FakeGravity("H2S", lambda: 0.02 + 0.8 * pl())),
-               ("sgp30", 0x58, FakeSGP30(tvoc=lambda: 120 + 900 * pl()))]
-    for name, addr, dev in devices:
+    devices = [(p["sgp30_channel"], 0x58, FakeSGP30(tvoc=lambda: 120 + 900 * pl()))]
+    if "gravity" in (p["nh3_type"], p["h2s_type"]):
+        devices += [(p["nh3_channel"], p["nh3_address"], FakeGravity("NH3", lambda: 0.5 + 6.0 * pl())),
+                    (p["h2s_channel"], p["h2s_address"], FakeGravity("H2S", lambda: 0.02 + 0.8 * pl()))]
+    if "ec" in (p["nh3_type"], p["h2s_type"]):
+        rf = p["ec_rf_ohm"]
+
+        def uv(gas, ppm):              # ppm -> 출력 µV (감도 0 이면 명목값으로)
+            sens = p[f"{gas}_sens_na_ppm"] or {"nh3": 30.0, "h2s": 200.0}[gas]
+            return p[f"{gas}_zero_uv"] + p[f"{gas}_polarity"] * ppm * sens * rf / 1000.0
+
+        devices.append((p["ads_channel"], p["ads_address"], FakeADS1115({
+            "0-3": lambda: uv("nh3", 0.5 + 6.0 * pl()), "1-3": lambda: uv("h2s", 0.02 + 0.8 * pl())})))
+    for ch, addr, dev in devices:
         if p["tca_address"] >= 0:
-            bus.attach_ch(p[f"{name}_channel"], addr, dev)
+            bus.attach_ch(ch, addr, dev)
         else:
             bus.attach(addr, dev)
     return bus, FakeBME688(t=27.0, rh=60.0, p=1008.5, gas_ohm=lambda: 60000.0 / (1.0 + 3.0 * pl()))
@@ -96,9 +121,26 @@ class GasI2cNode(Node):
         settle = p["gravity_settle_s"]
         cfg = ReaderConfig(warmup_s=p["warmup_s"], retry_s=p["retry_s"],
                            temp_comp=tuple(g.strip().upper() for g in p["temp_comp"].split(",") if g.strip()))
+        ads = ADS1115(on(p["ads_channel"]), p["ads_address"]) if "ec" in (p["nh3_type"], p["h2s_type"]) else None
+
+        def gas_sensor(key: str, gas: str, mux: str):
+            if not p[f"{key}_enabled"]:
+                return None
+            kind = p[f"{key}_type"]
+            if kind == "gravity":
+                return GravityGas(on(p[f"{key}_channel"]), p[f"{key}_address"], gas, settle)
+            if kind == "ec":
+                cal = EcCal(rf_ohm=p["ec_rf_ohm"], sens_na_per_ppm=p[f"{key}_sens_na_ppm"],
+                            polarity=1 if p[f"{key}_polarity"] >= 0 else -1, zero_uv=p[f"{key}_zero_uv"],
+                            max_ppm=p[f"{key}_max_ppm"])
+                if not cal.sens_na_per_ppm > 0:
+                    self.get_logger().warn(f"{gas} 감도({key}_sens_na_ppm)가 0: 라벨 값을 넣기 전까지 ppm 은 NaN, raw(µV)만")
+                return EcGas(ads, mux, gas, cal)
+            raise SystemExit(f"{key}_type 은 gravity 또는 ec: {kind!r}")
+
         self.reader = GasReader(
-            nh3=GravityGas(on(p["nh3_channel"]), p["nh3_address"], "NH3", settle) if p["nh3_enabled"] else None,
-            h2s=GravityGas(on(p["h2s_channel"]), p["h2s_address"], "H2S", settle) if p["h2s_enabled"] else None,
+            nh3=gas_sensor("nh3", "NH3", "0-3"),
+            h2s=gas_sensor("h2s", "H2S", "1-3"),
             sgp30=SGP30(on(p["sgp30_channel"])) if p["sgp30_enabled"] else None,
             bme688=(fake_bme or BME688(on(p["bme688_channel"]), p["bme688_address"])) if p["bme688_enabled"] else None,
             mux=mux, cfg=cfg, clock_synced=system_info.clock_synced,

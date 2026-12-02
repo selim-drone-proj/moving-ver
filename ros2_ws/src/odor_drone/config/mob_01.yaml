@@ -1,11 +1,12 @@
 # 이동형 악취 센서 mob_01 (드론 octo_01 탑재) 설정
 # real.launch.py, fake.launch.py 가 읽는다. 바꾼 뒤 colcon build 다시 (또는 params:=<이 파일 경로>)
 #
-# I2C 배치 (TCA9548A 0x70 채널, 2026-11-20 실물 배선 기준)
-#   ch5 Gravity NH3 0x74 | ch6 Gravity H2S 0x74 | ch3 SGP30 0x58 | ch2 BME688 0x77
-#   NH3 보드는 VCC 5V 필수 (3.3V 면 BME688 히터가 돌 때 빈 응답). H2S 는 3.3V 정상
-#   I2C 는 10 kHz (config.txt dtparam=i2c_arm_baudrate=10000). 100 kHz 에서 Gravity 가 버스를 붙잡고 멈춤
-# 센서가 빠져 있으면 *_enabled: false. Gravity 주소를 딥스위치로 다르게 했다면 tca_address: -1
+# I2C 배치 (TCA9548A 0x70 채널, 2026-12-02 전기화학 셀로 교체)
+#   ch5 ADS1115 0x48 (증폭 보드: A0-A3 = ME3-NH3, A1-A3 = 110-303 H2S) | ch3 SGP30 0x58 | ch2 BME688 0x77
+#   증폭 보드와 ADS1115 는 5V. ADS1115 의 I2C 는 TCA9548A ch5 를 거쳐 Pi(3.3V) 와 전압이 나뉜다
+#   (docs/EC_SENSOR_RETROFIT.md). 영점은 깨끗한 공기에서 ros2 run odor_drone ec_calib --write <이 파일>
+#   I2C 는 10 kHz (config.txt dtparam=i2c_arm_baudrate=10000). Gravity 를 뺐으므로 100 kHz 로 올려도 되지만 그대로 둠
+# 예전 Gravity 보드로 돌아가려면 nh3_type / h2s_type: gravity (ch5 NH3 0x74, ch6 H2S 0x74)
 
 /**:
   ros__parameters:
@@ -30,7 +31,20 @@ gas_i2c_node:
     bme688_address: 0x77     # 실물 보드 기준. 안 되면 0x76 도 자동으로 시도
     bme688_channel: 2
     gravity_settle_s: 0.1
-    warmup_s: 180.0
+    nh3_type: ec             # ec = ME3-NH3 + 증폭 보드 + ADS1115 | gravity = DFRobot Gravity
+    h2s_type: ec             # ec = 110-303 + 증폭 보드 + ADS1115
+    ads_address: 0x48        # 증폭 보드 J8 의 ADS1115 (ADDR = GND)
+    ads_channel: 5           # TCA9548A 채널
+    ec_rf_ohm: 100000.0      # 증폭 보드 피드백 저항 100 kΩ
+    nh3_sens_na_ppm: 0.0     # ME3-NH3 라벨 감도 (nA/ppm). 0 = 아직 모름 -> ppm NaN, raw(µV) 만
+    h2s_sens_na_ppm: 200.0   # 110-303 명목값. 개체 편차 ±37% -> 라벨 값으로 바꿀 것
+    nh3_polarity: 1          # 가스를 댔을 때 raw 가 내려가면 -1
+    h2s_polarity: 1
+    nh3_zero_uv: 0.0         # 깨끗한 공기에서의 출력 µV (ec_calib 로 잼)
+    h2s_zero_uv: 0.0
+    nh3_max_ppm: 100.0       # 이 값의 1.2 배를 넘으면 회로 포화로 보고 NaN
+    h2s_max_ppm: 50.0
+    warmup_s: 600.0          # 전기화학 셀 안정화 (고정형 펌웨어 WARMUP_S 와 같음)
     temp_comp: ""            # 제조사 온도 보정. "NH3" 처럼 적으면 적용 (DATA_SPEC.md 4.2 주의 사항)
     retry_s: 30.0
 

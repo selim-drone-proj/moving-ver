@@ -107,6 +107,7 @@ def vendor_temp_correct(gas: str, ppm: float, t: float) -> float | None:
 class GasValue:
     ppm: float          # 센서가 낸 값 (온도 보정 전)
     gas: str            # 센서가 알려 준 가스 종류
+    raw: float | None = None   # 원신호. 전기화학(EcGas)은 증폭 출력 µV, Gravity 는 None (ppm 을 raw 로)
 
 
 class GravityGas:

@@ -32,6 +32,7 @@ setup(
             "http_uplink_node = odor_drone.http_uplink_node:main",
             "fake_fc_node = odor_drone.fake_fc_node:main",
             "fake_gas_node = odor_drone.fake_gas_node:main",
+            "ec_calib = odor_drone.ec_calib:main",
         ],
     },
 )
