@@ -7,6 +7,7 @@ ROS 와 무관하다. gas_i2c_node 가 1 초마다 read() 를 불러 /odor/gas �
 센서 (기본 배치, TCA9548A 채널)
   ch0  Gravity NH3  (0x74)  -> nh3_ppm, nh3_raw
   ch1  Gravity H2S  (0x74)  -> h2s_ppm, h2s_raw
+  (또는 nh3_type/h2s_type = ec: 전기화학 셀 + 증폭 보드 + ADS1115 -> ppm, raw = 출력 µV. drivers/ec_gas.py)
   ch2  SGP30        (0x58)  -> tvoc_ppb, eco2_ppm
   ch3  BME688       (0x76)  -> temperature_c, humidity_pct, pressure_hpa, gas_resistance_ohm
 
@@ -226,8 +227,11 @@ class GasReader:
             if v is None:
                 flags |= bad
                 continue
-            out[f"{key}_raw"] = v.ppm
+            out[f"{key}_raw"] = v.ppm if v.raw is None else v.raw
             out[f"{key}_ppm"] = v.ppm
+            if math.isnan(v.ppm):                   # 전기화학: 감도 미입력, 회로 포화
+                flags |= bad
+                continue
             if gas in self.cfg.temp_comp:
                 if gas not in c.board_temp or c.reads % self.cfg.temp_every == 1:
                     bt = self._read(gas, lambda s: s.read_temp_c())

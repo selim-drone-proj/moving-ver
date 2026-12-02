@@ -5,6 +5,7 @@ fakes.py - 하드웨어 없이 드라이버를 시험하기 위한 가짜 I2C �
   FakeGravity    Gravity NH3/H2S. 9 B 명령 프레임에 제조사 형식으로 응답
   FakeSGP30      SGP30. 명령 2 B (+ 워드) 에 Sensirion 형식으로 응답
   FakeBME688     BME688 은 레지스터 흉내가 길어서 드라이버(BME688 클래스) 자체를 흉내 낸다
+  FakeADS1115    ADS1115. 차동 입력(MUX)별 전압(µV)을 함수로 준다. 한 번 변환은 바로 끝남
 
 테스트(test/)와 gas_i2c_node 의 simulate_bus 모드(개발용)가 쓴다.
 값은 함수로 넣는다: FakeGravity("NH3", ppm=lambda: 1.2)
@@ -164,3 +165,37 @@ class FakeBME688:
         g = self.values["gas_ohm"]()
         return BmeValue(self.values["t"](), self.values["rh"](), self.values["p"](),
                         g if not math.isnan(g) else float("nan"), True)
+
+
+class FakeADS1115(FakeDevice):
+    """uv={'0-3': lambda: 1200.0, '1-3': ...}. 설정 쓰기 -> 변환 결과를 그 MUX 의 값으로"""
+
+    MUX_NAMES = {0b000: "0-1", 0b001: "0-3", 0b010: "1-3", 0b011: "2-3", 0b100: "0", 0b101: "1", 0b110: "2", 0b111: "3"}
+    FSR = {0b000: 6.144, 0b001: 4.096, 0b010: 2.048, 0b011: 1.024, 0b100: 0.512, 0b101: 0.256}
+
+    def __init__(self, uv=None):
+        self.uv = {k: (v if callable(v) else _const(v)) for k, v in (uv or {}).items()}
+        self.config = 0x8583
+        self.reg = 0
+        self.code = 0
+        self.fail = False
+        self.writes = []
+
+    def on_write(self, data):
+        if self.fail:
+            raise OSError(121, "Remote I/O error")
+        self.reg = data[0]
+        if self.reg == 0x01 and len(data) == 3:
+            self.config = (data[1] << 8) | data[2]
+            self.writes.append(self.config)
+            mux = self.MUX_NAMES[(self.config >> 12) & 0b111]
+            fsr = self.FSR[(self.config >> 9) & 0b111]
+            uv = self.uv.get(mux, _const(0.0))()
+            self.code = max(-32768, min(32767, round(uv / 1e6 / fsr * 32768)))
+            self.config |= 0x8000            # 바로 변환 끝
+
+    def on_read(self, n):
+        if self.fail:
+            raise OSError(121, "Remote I/O error")
+        word = self.config if self.reg == 0x01 else self.code & 0xFFFF
+        return bytes([word >> 8, word & 0xFF])[:n]
