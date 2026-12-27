@@ -1,0 +1,40 @@
+# 가상 기체 모델 (ArduPilot SITL). TAROT T1000 PRO, 6S 22 Ah 를 흉내 낸 임시값이다.
+# "실측" 이라고 적은 값은 기체 무게와 첫 호버 비행 기록(.bin)이 나오면 바꿀 것.
+
+{
+    # 이륙 중량 kg. 실측 필요
+    "mass" : 8.0,
+
+    # 모터 축 사이 대각선 m (T1000 판매 사양 1020 mm)
+    "diagonal_size" : 1.02,
+
+    # 일정한 속도로 날 때의 기울기와 전류. 공기 저항 계산에 쓰임. 실측 필요
+    "refSpd" : 12.0,
+    "refAngle" : 20.0,
+    "refVoltage" : 22.8,
+    "refCurrent" : 55.0,
+    "refAlt" : 40,
+    "refTempC" : 20,
+    "refBatRes" : 0.015,
+
+    # 6S 완충 전압, 용량 Ah (NE 6S 22000 mAh)
+    "maxVoltage" : 25.2,
+    "battCapacityAh" : 22,
+
+    "propExpo" : 0.65,
+    "refRotRate" : 90,
+
+    # 호버 스로틀. 실측 필요 (MOT_THST_HOVER)
+    "hoverThrOut" : 0.40,
+
+    "pwmMin" : 1000,
+    "pwmMax" : 2000,
+    "spin_min" : 0.15,
+    "spin_max" : 0.95,
+    "slew_max" : 100,
+
+    # 15 인치 프로펠러 8 개의 원판 넓이 m2. 프로펠러 규격 확인 필요
+    "disc_area" : 0.91,
+    "mdrag_coef" : 0.15,
+    "num_motors" : 8
+}

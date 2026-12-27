@@ -12,6 +12,7 @@ v0.2 는 그 구조와 토픽을 그대로 두고 필드와 노드를 덧붙였�
 moving-ver/
 ├── docs/DATA_SPEC.md          규격 문서 (필드 표는 .msg 에서 자동 생성)
 ├── docs/CHANGES.md            v0.1 -> v0.2 소프트웨어 변경
+├── docs/SIMULATION.md         가상 자율비행(ArduPilot SITL)과 RViz 화면
 ├── interfaces/
 │   ├── schemas/               JSON Schema 6 종 (자동 생성)
 │   ├── examples/              종류별 예시 기록
@@ -21,7 +22,8 @@ moving-ver/
 ├── tests/                     규격 자체의 검사 (ROS 없이)
 └── ros2_ws/src/
     ├── odor_msgs/             메시지 6 종 (규격의 단일 원본)
-    └── odor_drone/            이동형 노드, 드라이버, 런치, 설정, 테스트
+    ├── odor_drone/            이동형 노드, 드라이버, 런치, 설정, 테스트
+    └── odor_sim/              가상 자율비행, RViz 화면 (지상 PC 용)
 ```
 
 ## 1. 하드웨어 없이 바로 써 보기 (소프트웨어 팀)
@@ -37,6 +39,13 @@ ROS 2 로 받고 싶으면 워크스페이스를 빌드하고 가짜 노드를 �
 ```bash
 ros2 launch odor_drone fake.launch.py
 ros2 topic echo --once /odor/sample
+```
+
+드론이 스스로 나는 것까지 보려면 가상 Pixhawk 를 씁니다. 설치와 사용법은 [`docs/SIMULATION.md`](docs/SIMULATION.md).
+
+```bash
+bash tools/get_sitl.sh                          # 처음 한 번
+ros2 launch odor_sim sim.launch.py              # 이륙 -> 격자 비행 -> 복귀, RViz2 에 악취 지도
 ```
 
 ## 2. 노드 구조 (이동형)
@@ -197,6 +206,7 @@ python3 ~/moving-ver/tools/validate_jsonl.py ~/odor_logs/*.jsonl
 | 증상 | 확인 |
 |---|---|
 | `/drone/state` 위치가 null | GPS fix 가 아직 없음 (v0.2 부터 0 대신 null). `gps_fix_type` 과 위성 수 확인 |
+| `/drone/state` 의 `in_air` 가 비행 중에도 false | 2026-12 이전 버전. ArduPilot 이 이 상태를 기본으로 안 보내서 `fc_state_node` 가 요청하도록 고침 |
 | `/drone/state` 가 안 옴 | `ros2 topic hz /mavros/state`. 포트, 보레이트, TX/RX 교차 |
 | `gas_i2c_node` 가 시작하자마자 죽음 | `/dev/i2c-1` 없음 -> I2C 를 켜고, 사용자를 i2c 그룹에 |
 | `/health/mob_01` 의 mask 에서 비트가 빠짐 | 그 센서 배선. 노드가 30 초마다 다시 붙여 보고 로그에 "연결됨" 을 남김 |
@@ -209,8 +219,8 @@ python3 ~/moving-ver/tools/validate_jsonl.py ~/odor_logs/*.jsonl
 ## 7. 시험
 
 ```bash
-python3 -m pytest tests ros2_ws/src/odor_drone/test        # ROS 없이 (rclpy 시험은 건너뜀)
-cd ros2_ws && colcon build && source install/setup.bash && python3 -m pytest src/odor_drone/test   # ROS 포함
+python3 -m pytest tests ros2_ws/src/odor_drone/test ros2_ws/src/odor_sim/test   # ROS 없이 (rclpy 시험은 건너뜀)
+cd ros2_ws && colcon build && source install/setup.bash && python3 -m pytest src/odor_drone/test src/odor_sim/test   # ROS 포함
 ```
 
 규격(.msg)을 고친 뒤에는:
