@@ -1,0 +1,41 @@
+# 시뮬레이션 시나리오. 좌표는 이륙 지점(원점)에서 동쪽, 북쪽 거리 m.
+# "/**" 라서 모든 노드가 같은 값을 읽는다. sim.launch.py 는 원점과 바람을 SITL 에도 넣는다.
+/**:
+  ros__parameters:
+    # --- 현장 (실제 시험 현장 값으로 바꿀 것) ---
+    origin_lat: 35.8242             # 이륙 지점. 지금은 fake_fc_node 와 같은 임시 좌표
+    origin_lon: 127.1480
+    origin_alt_msl: 40.0            # 해발 고도 m
+    origin_heading_deg: 0.0         # 이륙할 때 기수 방향 (북 0)
+    barn_east_m: -50.0              # 축사(가상 악취 발생원) 가운데
+    barn_north_m: 60.0
+    barn_width_m: 14.0
+    barn_length_m: 40.0
+    barn_height_m: 6.0
+    show_barn: true
+    wind_from_deg: 270.0            # 바람이 불어오는 방위. 270 = 서풍
+    wind_speed_mps: 3.0
+
+    # --- 가상 악취 ---
+    source_nh3_gps: 13.0            # 암모니아 발생량 g/s. 화면에 잘 보이도록 크게 잡은 시연용 값 (docs/SIMULATION.md 5장)
+    source_height_m: 5.0
+    stability: "B"                  # 대기 안정도 A(잘 퍼짐) ~ F(안 퍼짐)
+    h2s_per_nh3: 0.1
+    gust_deg: 5.0                   # 바람 방향이 흔들리는 폭
+    sensor: "ideal"                 # ideal | real (센서 응답시간, 분해능 적용)
+
+    # --- 격자 비행 (축사에서 풍하 쪽으로) ---
+    survey_alt_m: 15.0
+    survey_speed_mps: 5.0
+    survey_start_m: 20.0            # 축사 가운데에서 첫 줄까지
+    survey_length_m: 120.0
+    survey_half_width_m: 45.0
+    survey_spacing_m: 20.0          # 줄 간격
+    inspect_peak: false             # true 면 격자 비행 뒤 농도가 가장 높은 곳을 다시 찾아가 잰다
+    inspect_hover_s: 15.0
+
+    # --- 화면 ---
+    color_max_ppm: 6.0
+    drone_scale: 11.0               # 드론을 실제보다 크게 그리는 배율
+    map_cell_m: 5.0
+    map_max_dist_m: 15.0

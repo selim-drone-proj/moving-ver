@@ -2,6 +2,20 @@
 
 규격(메시지, JSON, CSV) 변경은 [DATA_SPEC.md 10장](DATA_SPEC.md#10-변경-내역). 여기는 노드와 도구의 변경입니다.
 
+## 2026-12-28
+
+**odor_drone**
+- `fc_state_node`: ArduPilot 에서 `in_air` 가 비행 중에도 늘 false 이던 문제 수정.
+  ArduPilot 은 EXTENDED_SYS_STATE 를 기본으로 보내지 않으므로(4.5.7, 4.6.3, 4.7.3 소스와 SITL 4.7.3 에서 확인) 연결 뒤 이 메시지를 2 Hz 로 요청한다.
+  **이 수정 전에 ArduPilot 기체로 남긴 기록의 `in_air` 는 믿지 말 것.** LoRa 요약 패킷의 공중 비트도 같다.
+- `fc_state_node`: `altitude_msl` 이 실제 해발 고도보다 약 25 m 높던 문제 수정.
+  mavros 의 `NavSatFix.altitude` 는 GPS 타원체 기준이라 FC 의 VFR_HUD 값으로 바꿨다. `altitude_rel`(이륙 지점 기준)은 영향 없음.
+  **이 수정 전 기록의 `altitude_msl` 에서는 그 지점의 지오이드 높이(전주 부근 약 25 m)를 뺄 것.**
+
+**odor_sim (새 패키지)**
+- 가상 자율비행(ArduPilot SITL)과 RViz2 화면. [SIMULATION.md](SIMULATION.md)
+- `tools/get_sitl.sh`: SITL 실행 파일 받기
+
 ## v0.2.0 (2026-10-09)
 
 **odor_msgs**

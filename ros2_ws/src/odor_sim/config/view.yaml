@@ -1,0 +1,10 @@
+# 실기체, 기록 재생을 볼 때 (view.launch.py). 원점 0, 0 = 처음 받은 위치
+rviz_node:
+  ros__parameters:
+    origin_lat: 0.0
+    origin_lon: 0.0
+    show_barn: false
+    color_max_ppm: 6.0
+    drone_scale: 11.0
+    map_cell_m: 5.0
+    map_max_dist_m: 15.0

@@ -12,6 +12,14 @@ Pixhawk 데이터를 MAVROS 토픽(/mavros/*)으로 받아서
 v0.2 변경
   - 드론 ID 를 파라미터로 (기본 octo_01. ROS 토픽 이름 규칙에 맞게 하이픈 대신 밑줄)
   - 위치를 아직 모르면 0.0 대신 NaN (GPS fix 없음, 아직 수신 전). 0, 0 좌표가 기록되는 것을 막는다
+
+in_air 가 늘 false 이던 문제 (2026-12)
+  - ArduPilot 은 공중/지상 상태(EXTENDED_SYS_STATE)를 기본으로 보내지 않는다. SRx_ 스트림 설정으로도 안 나온다.
+    연결된 뒤 이 메시지가 안 오면 /mavros/set_message_interval 로 요청한다 (상태 보고 요청일 뿐 비행 명령이 아님).
+
+altitude_msl 이 실제보다 약 25 m 높던 문제 (2026-12)
+  - mavros 의 NavSatFix.altitude 는 해발 고도가 아니라 GPS 타원체 기준 고도다 (한국은 해발보다 약 25 m 큼).
+    해발 고도는 FC 가 VFR_HUD 로 보내는 값을 쓴다.
 """
 
 import math
@@ -24,10 +32,13 @@ from rclpy.qos import qos_profile_sensor_data
 from std_msgs.msg import Float64
 from sensor_msgs.msg import NavSatFix, Imu, BatteryState
 from mavros_msgs.msg import State, ExtendedState, VfrHud, GPSRAW
+from mavros_msgs.srv import MessageInterval
 from odor_msgs.msg import DroneState
 
 DRONE_ID = "octo_01"   # 기본 기체 식별자 (파라미터 drone_id). OdorSample 의 frame_id 로도 쓰인다
 PUBLISH_HZ = 10.0
+MSG_ID_EXTENDED_SYS_STATE = 245
+EXT_STATE_HZ = 2.0
 NAN = float("nan")
 
 
@@ -69,6 +80,10 @@ class FcStateNode(Node):
         self.create_timer(1.0 / PUBLISH_HZ, self.publish)
 
         self.fc_connected = False
+        self.gps_ok = False              # 위치를 알 때만 해발 고도를 채운다
+        self.ext_state_count = 0         # 마지막으로 확인한 뒤 받은 ExtendedState 수
+        self.srv_interval = self.create_client(MessageInterval, "/mavros/set_message_interval")
+        self.create_timer(3.0, self.request_ext_state)
         self.get_logger().info(f"fc_state_node 시작 ({drone_id}). /mavros/* 대기 중")
 
     # ---------- 콜백: 최신값만 저장 ----------
@@ -80,17 +95,18 @@ class FcStateNode(Node):
             self.get_logger().info(f"FC 연결: {msg.connected}")
 
     def on_ext_state(self, msg: ExtendedState):
+        self.ext_state_count += 1
         self.state.in_air = msg.landed_state in (ExtendedState.LANDED_STATE_IN_AIR,
                                                  ExtendedState.LANDED_STATE_TAKEOFF,
                                                  ExtendedState.LANDED_STATE_LANDING)
 
     def on_gps(self, msg: NavSatFix):
-        if msg.status.status < 0:          # STATUS_NO_FIX: FC 가 0, 0 을 보낼 수 있으므로 버린다
+        self.gps_ok = msg.status.status >= 0
+        if not self.gps_ok:                # STATUS_NO_FIX: FC 가 0, 0 을 보낼 수 있으므로 버린다
             self.state.latitude = self.state.longitude = self.state.altitude_msl = NAN
             return
         self.state.latitude = msg.latitude
-        self.state.longitude = msg.longitude
-        self.state.altitude_msl = float(msg.altitude)
+        self.state.longitude = msg.longitude     # msg.altitude 는 타원체 기준이라 쓰지 않는다
 
     def on_rel_alt(self, msg: Float64):
         self.state.altitude_rel = float(msg.data)
@@ -111,12 +127,22 @@ class FcStateNode(Node):
     def on_vfr_hud(self, msg: VfrHud):
         self.state.ground_speed_mps = msg.groundspeed
         self.state.climb_rate_mps = msg.climb
+        self.state.altitude_msl = float(msg.altitude) if self.gps_ok else NAN
 
     def on_battery(self, msg: BatteryState):
         self.state.battery_voltage = msg.voltage
         self.state.battery_current = abs(msg.current)     # ROS 규약상 방전이 음수라 절댓값
         if not math.isnan(msg.percentage):
             self.state.battery_percent = msg.percentage * 100.0   # mavros 는 0~1 로 준다
+
+    # ---------- 타이머: 공중/지상 상태가 안 오면 FC 에 요청 (FC 가 재부팅돼도 다시 요청) ----------
+    def request_ext_state(self):
+        got, self.ext_state_count = self.ext_state_count, 0
+        if got or not self.fc_connected or not self.srv_interval.service_is_ready():
+            return
+        self.get_logger().info("공중/지상 상태(EXTENDED_SYS_STATE)를 FC 에 요청", throttle_duration_sec=60.0)
+        self.srv_interval.call_async(MessageInterval.Request(message_id=MSG_ID_EXTENDED_SYS_STATE,
+                                                             message_rate=EXT_STATE_HZ))
 
     # ---------- 타이머: 그대로 발행 ----------
     def publish(self):

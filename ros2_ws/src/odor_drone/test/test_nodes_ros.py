@@ -118,3 +118,26 @@ def test_odor_sample_node_geotags_and_keeps_gas_without_fc(ros):
     assert validate_jsonl.errors(odor_json.msg_to_dict(s, "odor_sample")) == []
     node.destroy_node()
     helper.destroy_node()
+
+
+def test_fc_state_altitude_msl_is_not_the_ellipsoid_height(ros):
+    """mavros NavSatFix.altitude 는 타원체 고도(한국은 해발 + 약 25 m). 해발 고도는 VFR_HUD 에서 받는다"""
+    pytest.importorskip("mavros_msgs.msg")
+    from mavros_msgs.msg import VfrHud
+    from sensor_msgs.msg import NavSatFix
+
+    from odor_drone.fc_state_node import FcStateNode
+
+    node = FcStateNode()
+    hud = VfrHud(altitude=40.0)
+    node.on_vfr_hud(hud)
+    assert math.isnan(node.state.altitude_msl)               # 위치를 모르면 비워 둔다
+    fix = NavSatFix(latitude=35.8242, longitude=127.148, altitude=64.9)
+    fix.status.status = 0                                    # 기본값은 -2 (모름)
+    node.on_gps(fix)
+    node.on_vfr_hud(hud)
+    assert node.state.altitude_msl == pytest.approx(40.0) and node.state.latitude == pytest.approx(35.8242)
+    fix.status.status = -1
+    node.on_gps(fix)
+    assert math.isnan(node.state.altitude_msl) and math.isnan(node.state.latitude)
+    node.destroy_node()
