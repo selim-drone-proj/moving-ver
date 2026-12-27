@@ -16,6 +16,10 @@ v0.2 변경
 in_air 가 늘 false 이던 문제 (2026-12)
   - ArduPilot 은 공중/지상 상태(EXTENDED_SYS_STATE)를 기본으로 보내지 않는다. SRx_ 스트림 설정으로도 안 나온다.
     연결된 뒤 이 메시지가 안 오면 /mavros/set_message_interval 로 요청한다 (상태 보고 요청일 뿐 비행 명령이 아님).
+
+altitude_msl 이 실제보다 약 25 m 높던 문제 (2026-12)
+  - mavros 의 NavSatFix.altitude 는 해발 고도가 아니라 GPS 타원체 기준 고도다 (한국은 해발보다 약 25 m 큼).
+    해발 고도는 FC 가 VFR_HUD 로 보내는 값을 쓴다.
 """
 
 import math
@@ -76,6 +80,7 @@ class FcStateNode(Node):
         self.create_timer(1.0 / PUBLISH_HZ, self.publish)
 
         self.fc_connected = False
+        self.gps_ok = False              # 위치를 알 때만 해발 고도를 채운다
         self.ext_state_count = 0         # 마지막으로 확인한 뒤 받은 ExtendedState 수
         self.srv_interval = self.create_client(MessageInterval, "/mavros/set_message_interval")
         self.create_timer(3.0, self.request_ext_state)
@@ -96,12 +101,12 @@ class FcStateNode(Node):
                                                  ExtendedState.LANDED_STATE_LANDING)
 
     def on_gps(self, msg: NavSatFix):
-        if msg.status.status < 0:          # STATUS_NO_FIX: FC 가 0, 0 을 보낼 수 있으므로 버린다
+        self.gps_ok = msg.status.status >= 0
+        if not self.gps_ok:                # STATUS_NO_FIX: FC 가 0, 0 을 보낼 수 있으므로 버린다
             self.state.latitude = self.state.longitude = self.state.altitude_msl = NAN
             return
         self.state.latitude = msg.latitude
-        self.state.longitude = msg.longitude
-        self.state.altitude_msl = float(msg.altitude)
+        self.state.longitude = msg.longitude     # msg.altitude 는 타원체 기준이라 쓰지 않는다
 
     def on_rel_alt(self, msg: Float64):
         self.state.altitude_rel = float(msg.data)
@@ -122,6 +127,7 @@ class FcStateNode(Node):
     def on_vfr_hud(self, msg: VfrHud):
         self.state.ground_speed_mps = msg.groundspeed
         self.state.climb_rate_mps = msg.climb
+        self.state.altitude_msl = float(msg.altitude) if self.gps_ok else NAN
 
     def on_battery(self, msg: BatteryState):
         self.state.battery_voltage = msg.voltage
