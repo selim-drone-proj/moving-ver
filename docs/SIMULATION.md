@@ -26,6 +26,31 @@ bash tools/get_sitl.sh                       # 가상 Pixhawk 받기 (약 7 MB, 
 cd ros2_ws && colcon build --symlink-install && source install/setup.bash
 ```
 
+### Ubuntu 22.04 라면 (conda 사용)
+
+Jazzy 의 apt 패키지는 24.04 용이라 22.04 에는 설치되지 않습니다. OS 를 올리지 않고 conda(Miniconda, Anaconda, Miniforge) 안에 설치합니다
+([RoboStack](https://robostack.github.io/)). `~/.bashrc` 에 `source /opt/ros/humble/setup.bash` 가 있으면 섞이지 않게 주석 처리하고 새 터미널에서 시작합니다.
+
+```bash
+conda create -y -n ros_jazzy --override-channels -c robostack-jazzy -c conda-forge \
+  ros-jazzy-ros-core ros-jazzy-rviz2 ros-jazzy-rviz-default-plugins ros-jazzy-mavros ros-jazzy-mavros-extras \
+  ros-jazzy-nav-msgs ros-jazzy-visualization-msgs ros-jazzy-tf2-ros ros-jazzy-ament-cmake \
+  ros-jazzy-rosidl-default-generators colcon-common-extensions compilers cmake ninja pytest pyserial
+conda activate ros_jazzy
+
+mkdir -p ~/.odor_sim/geographiclib            # mavros 가 쓰는 지오이드 파일 (install_geographiclib_datasets.sh 대신)
+curl -L https://downloads.sourceforge.net/project/geographiclib/geoids-distrib/egm96-5.tar.bz2 | tar xj -C ~/.odor_sim/geographiclib
+conda env config vars set GEOGRAPHICLIB_DATA=$HOME/.odor_sim/geographiclib
+conda deactivate && conda activate ros_jazzy
+
+cd ~/moving-ver && bash tools/get_sitl.sh
+cd ros2_ws && colcon build --symlink-install && source install/setup.bash
+```
+
+새 터미널을 열 때마다 `conda activate ros_jazzy` 와 `source ~/moving-ver/ros2_ws/install/setup.bash` 를 실행합니다.
+
+### SITL 버전
+
 실제 Pixhawk 와 같은 버전으로 맞추려면 `bash tools/get_sitl.sh stable-4.6.3` 처럼 버전을 적습니다.
 
 ## 2. 가상 비행
